@@ -1,10 +1,6 @@
 ﻿// *********
-// Basic PBR Shader
-// by flyingsnow.hu@gmail.com 
-// TODO AO && Emission
-// TODO Shadow
-// TODO Add Pass
-// TODO Lightmap
+// Basic PBR Shader (URP)
+// by flyingsnow.hu@gmail.com
 // *********
 
 Shader "Unlit/PBRBase"
@@ -23,119 +19,166 @@ Shader "Unlit/PBRBase"
         [NoScaleOffset]_AOScale ("AO Scale", Range(0,1)) = 1
         [NoScaleOffset]_Emission ("Emission",2D) = "black" {}
     }
+
     SubShader
     {
-        Tags { "RenderType"="Opaque" }
-        LOD 100
+        Tags
+        {
+            "RenderType" = "Opaque"
+            "Queue" = "Geometry"
+            "RenderPipeline" = "UniversalPipeline"
+        }
+        LOD 300
 
         Pass
         {
-            Tags { "LightMode" = "ForwardBase" }
+            Name "ForwardLit"
+            Tags { "LightMode" = "UniversalForward" }
 
-            CGPROGRAM
+            HLSLPROGRAM
+            #pragma target 3.0
             #pragma vertex vert
             #pragma fragment frag
 
-            #include "UnityCG.cginc"
-            #include "Lighting.cginc"
-            #include "AutoLight.cginc"
-            #include "./include/BRDF.cginc"
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
+            #pragma multi_compile _ _ADDITIONAL_LIGHT_SHADOWS
+            #pragma multi_compile _ _SHADOWS_SOFT
+            #pragma multi_compile _ _SCREEN_SPACE_OCCLUSION
+            #pragma multi_compile _ LIGHTMAP_SHADOW_MIXING
+            #pragma multi_compile _ SHADOWS_SHADOWMASK
+            #pragma multi_compile _ DIRLIGHTMAP_COMBINED
+            #pragma multi_compile _ LIGHTMAP_ON
+            #pragma multi_compile_fog
+            #pragma multi_compile_instancing
 
-            struct appdata
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+
+            struct Attributes
             {
-                float4 vertex : POSITION;
-                float3 normal : NORMAL;
-                float4 tangent : TANGENT;
+                float4 positionOS : POSITION;
+                float3 normalOS : NORMAL;
+                float4 tangentOS : TANGENT;
                 float2 uv : TEXCOORD0;
-                float2 uv1 : TEXCOORD1;
-                float2 uv2 : TEXCOORD2;
+                float2 uvLM : TEXCOORD1;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
-            struct v2f
+            struct Varyings
             {
-                float4 vertex : SV_POSITION;
                 float2 uv : TEXCOORD0;
-                float3 worldPos:TEXCOORD1;
-
-                float3 normal : TEXCOORD2;
-                float3 tangent : TEXCOORD3;
-                float3 binormal : TEXCOORD4;
-
-                // UNITY_SHADOW_COORDS(5)
+                float3 positionWS : TEXCOORD1;
+                half3 normalWS : TEXCOORD2;
+                half4 tangentWS : TEXCOORD3;
+                half3 bitangentWS : TEXCOORD4;
+                half4 fogFactorAndVertexLight : TEXCOORD5;
+                DECLARE_LIGHTMAP_OR_SH(lightmapUV, vertexSH, 6);
+                float4 shadowCoord : TEXCOORD7;
+                float4 positionCS : SV_POSITION;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+                UNITY_VERTEX_OUTPUT_STEREO
             };
 
-            texture2D _Diffuse,_Normal,_Metallic,_Smoothness,_AO,_Emission;
-            SamplerState sampler_Diffuse;
-            float4 _Diffuse_ST;
-            half _NormalScale,_MetallicScale,_SmoothnessScale,_AOScale;
-            half4 _TintColor;
+            TEXTURE2D(_Diffuse);
+            SAMPLER(sampler_Diffuse);
+            TEXTURE2D(_Normal);
+            SAMPLER(sampler_Normal);
+            TEXTURE2D(_Metallic);
+            SAMPLER(sampler_Metallic);
+            TEXTURE2D(_Smoothness);
+            SAMPLER(sampler_Smoothness);
+            TEXTURE2D(_AO);
+            SAMPLER(sampler_AO);
+            TEXTURE2D(_Emission);
+            SAMPLER(sampler_Emission);
 
-            v2f vert (appdata v)
+            CBUFFER_START(UnityPerMaterial)
+                float4 _Diffuse_ST;
+                half4 _TintColor;
+                half _NormalScale;
+                half _MetallicScale;
+                half _SmoothnessScale;
+                half _AOScale;
+            CBUFFER_END
+
+            Varyings vert(Attributes input)
             {
-                v2f o;
-                o.vertex = UnityObjectToClipPos(v.vertex);
-                o.uv = TRANSFORM_TEX(v.uv, _Diffuse);
-                o.worldPos = mul(unity_ObjectToWorld,v.vertex);
-                o.normal = UnityObjectToWorldNormal(v.normal);
-                o.tangent = normalize(UnityObjectToWorldDir(v.tangent.xyz));
-                o.binormal = normalize(cross(o.normal,o.tangent) * v.tangent.w);
-                // UNITY_TRANSFER_SHADOW(o,v.uv1);
-                return o;
+                Varyings output;
+                UNITY_SETUP_INSTANCE_ID(input);
+                UNITY_TRANSFER_INSTANCE_ID(input, output);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
+
+                VertexPositionInputs positionInputs = GetVertexPositionInputs(input.positionOS.xyz);
+                VertexNormalInputs normalInputs = GetVertexNormalInputs(input.normalOS, input.tangentOS);
+
+                output.positionCS = positionInputs.positionCS;
+                output.positionWS = positionInputs.positionWS;
+                output.normalWS = NormalizeNormalPerVertex(normalInputs.normalWS);
+                output.tangentWS = half4(normalize(normalInputs.tangentWS), input.tangentOS.w);
+                output.bitangentWS = normalize(normalInputs.bitangentWS);
+                output.uv = TRANSFORM_TEX(input.uv, _Diffuse);
+
+                OUTPUT_LIGHTMAP_UV(input.uvLM, unity_LightmapST, output.lightmapUV);
+                OUTPUT_SH(output.normalWS, output.vertexSH);
+
+                half3 vertexLight = VertexLighting(positionInputs.positionWS, output.normalWS);
+                half fogFactor = ComputeFogFactor(positionInputs.positionCS.z);
+                output.fogFactorAndVertexLight = half4(fogFactor, vertexLight);
+
+                output.shadowCoord = GetShadowCoord(positionInputs);
+                return output;
             }
 
-            fixed4 frag (v2f i) : SV_Target
+            half4 frag(Varyings input) : SV_Target
             {
-                half4 color = _Diffuse.Sample(sampler_Diffuse,i.uv) * _TintColor;
-                half3 albedo = color.rgb;
-                half alpha = color.a;
-                
-                half3 viewDir = normalize(UnityWorldSpaceViewDir(i.worldPos));
-                half3 lightDir = normalize(UnityWorldSpaceLightDir(i.worldPos));
-                half3 halfDir = normalize(viewDir + lightDir);
-                half3 tangentNormal = UnpackNormal(_Normal.Sample(sampler_Diffuse, i.uv));
-                tangentNormal = normalize(tangentNormal);
-                tangentNormal.z += 0.001;
-                tangentNormal.xy *= _NormalScale;
-                tangentNormal = normalize(tangentNormal);
-                
-                half3 normalDir = normalize(
-                                    tangentNormal.x * i.tangent +
-                                    tangentNormal.y * i.binormal +
-                                    tangentNormal.z * i.normal
-                                );
+                UNITY_SETUP_INSTANCE_ID(input);
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
 
-                half nv = max(dot(normalDir, viewDir), 0.0);
-                half nl = saturate(dot(normalDir,lightDir));
+                half4 baseColor = SAMPLE_TEXTURE2D(_Diffuse, sampler_Diffuse, input.uv) * _TintColor;
+                half3 normalTS = UnpackNormalScale(SAMPLE_TEXTURE2D(_Normal, sampler_Normal, input.uv), _NormalScale);
 
-                half metallic = _Metallic.Sample(sampler_Diffuse,i.uv).r * _MetallicScale;
-                half smoothness = _Smoothness.Sample(sampler_Diffuse,i.uv).g * _SmoothnessScale;
-                half ao = _AO.Sample(sampler_Diffuse,i.uv).b * _AOScale;
-                
-                half perceptualRoughness =  1 - smoothness;
-                half roughness = sqrt(max(0.002, perceptualRoughness));
+                half metallic = saturate(SAMPLE_TEXTURE2D(_Metallic, sampler_Metallic, input.uv).r * _MetallicScale);
+                half smoothness = saturate(SAMPLE_TEXTURE2D(_Smoothness, sampler_Smoothness, input.uv).g * _SmoothnessScale);
+                half ao = saturate(SAMPLE_TEXTURE2D(_AO, sampler_AO, input.uv).b * _AOScale);
+                half3 emission = SAMPLE_TEXTURE2D(_Emission, sampler_Emission, input.uv).rgb;
 
-                half3 f0; half oneMinusReflectivity;
-                albedo = DiffuseAndSpecularFromMetallic (albedo, metallic, /* out */f0, /* out */oneMinusReflectivity);
+                SurfaceData surfaceData;
+                surfaceData.albedo = baseColor.rgb;
+                surfaceData.specular = half3(0.0, 0.0, 0.0);
+                surfaceData.metallic = metallic;
+                surfaceData.smoothness = smoothness;
+                surfaceData.normalTS = normalTS;
+                surfaceData.emission = emission;
+                surfaceData.occlusion = ao;
+                surfaceData.alpha = baseColor.a;
+                surfaceData.clearCoatMask = 0.0;
+                surfaceData.clearCoatSmoothness = 0.0;
 
-                half3 diffuse = albedo * oneMinusReflectivity;
-                half3 specBRDF = BRDF(normalDir, lightDir, viewDir,  roughness, f0);
-                half3 specular = specBRDF  * UNITY_PI;
-                half3 direct = (diffuse + specular) * _LightColor0.rgb * nl;
+                InputData inputData;
+                inputData.positionWS = input.positionWS;
+                inputData.viewDirectionWS = SafeNormalize(GetWorldSpaceNormalizeViewDir(input.positionWS));
 
-                half3 indirectDiffuse = IndirectDiffuse(albedo, normalDir, roughness, f0, metallic, nv);
-                half3 indirectSpecular = IndirectSpecular(smoothness, perceptualRoughness, roughness, viewDir, normalDir, 
-                                                          oneMinusReflectivity, f0, nv);
-                
-                float3 indirect = indirectDiffuse + indirectSpecular;
+                half3x3 tbn = half3x3(input.tangentWS.xyz, input.bitangentWS.xyz, input.normalWS);
+                inputData.normalWS = NormalizeNormalPerPixel(TransformTangentToWorld(normalTS, tbn));
+                inputData.shadowCoord = input.shadowCoord;
+                inputData.fogCoord = input.fogFactorAndVertexLight.x;
+                inputData.vertexLighting = input.fogFactorAndVertexLight.yzw;
+                inputData.bakedGI = SAMPLE_GI(input.lightmapUV, input.vertexSH, inputData.normalWS);
+                inputData.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(input.positionCS);
+                inputData.shadowMask = SAMPLE_SHADOWMASK(input.lightmapUV);
 
-                fixed4 col;
-                col.rgb = direct + indirect;
-                col.a = alpha;
-                return col;
+                half4 color = UniversalFragmentPBR(inputData, surfaceData);
+                color.rgb = MixFog(color.rgb, inputData.fogCoord);
+                return color;
             }
-            ENDCG
+            ENDHLSL
         }
+
+        UsePass "Universal Render Pipeline/Lit/ShadowCaster"
+        UsePass "Universal Render Pipeline/Lit/DepthOnly"
+        UsePass "Universal Render Pipeline/Lit/Meta"
     }
-    
-    Fallback "Mobile/Diffuse"
+
+    Fallback Off
 }
