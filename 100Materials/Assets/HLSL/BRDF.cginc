@@ -78,7 +78,7 @@ SurfaceData BuildSurfaceData(float2 uv)
     surface.albedo = albedo.rgb;
     surface.metallic = MS.g;
     surface.smoothness = MS.b;
-    surface.normalTS = normalTS;
+    surface.normalTS = UnpackNormal(normalTS);
     surface.emission = emission.rgb * albedo.rgb;
     surface.occlusion = 1.0;
     surface.alpha = albedo.a;

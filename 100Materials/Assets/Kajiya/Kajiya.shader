@@ -6,7 +6,7 @@ Shader "HLSL/Kajiya"
         _Color ("Color", Color) = (1,1,1,1)
         _SwizzleTex ("Swizzle Texture", 2D) = "white" {}
         _SwizzleStrength ("Swizzle Strength", Range(0,1)) = 0.5
-        _Gloss("Gloss", Range(1,1000)) = 5
+        _Gloss("Gloss", Range(1,200)) = 5
     }
     SubShader
     {
@@ -18,103 +18,76 @@ Shader "HLSL/Kajiya"
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
+            
+            #pragma multi_compile _ _SHADOWS_SOFT
+            #pragma multi_compile _ _SHADOWS_SHADOWMASK
+            #pragma multi_compile _ _LIGHT_LAYERS
+            #pragma multi_compile _ _ADDITIONAL_LIGHT_SHADOWS
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
 
-            struct appdata
-            {
-                float4 vertex : POSITION;
-                float2 uv : TEXCOORD0;
-                float4 normal : NORMAL;
-                float4 tangent : TANGENT;
-            };
-
-            struct v2f
-            {
-                float2 uv : TEXCOORD0;
-                float4 vertex : SV_POSITION;
-                float4 normal : NORMAL;
-                float3 worldPos : TEXCOORD1;
-                float4 tangent : TANGENT;
-                float3 binormalWS : TEXCOORD2;
-                float3 normalWS : TEXCOORD3;
-                float4 tangentWS : TEXCOORD4;
-            };
-
-            TEXTURE2D(_MainTex);
-            SAMPLER(sampler_MainTex);
-
             TEXTURE2D(_SwizzleTex);
             SAMPLER(sampler_SwizzleTex);
 
-            CBUFFER_START(UnityPerMaterial)
-                float4 _Color;
-                float4 _MainTex_ST;
-                float _Gloss;
+            #define BRDF_EXTRA_UNIFORMS \
+                float4 _Color;\
+                float _Gloss;\
                 float _SwizzleStrength;
-            CBUFFER_END
 
-            v2f vert (appdata v)
+            #include "Assets/HLSL/BRDF.cginc"
+
+            float GetKajiyaSpecular(SurfaceData surface, InputData inputData, Varyings input)
             {
-                v2f o;
-                o.vertex = TransformObjectToHClip(v.vertex);
-                o.uv = TRANSFORM_TEX(v.uv, _MainTex);
-                o.normal = v.normal;
-                o.worldPos = TransformObjectToWorld(v.vertex);
-                o.tangent = v.tangent;
-                o.tangentWS = float4(TransformObjectToWorldDir(v.tangent.xyz), v.tangent.w);
-                o.normalWS = TransformObjectToWorldNormal(v.normal);
-                o.binormalWS = cross(o.normalWS, o.tangentWS.xyz) * v.tangent.w;
-                return o;
-            }
+                half3 albedo = surface.albedo;
 
-            float3 IndirectLight(v2f inputData)
-            {     
-                // float3 viewDir = normalize(_WorldSpaceCameraPos - inputData.worldPos);
-                // float3 indirectDiffuse = SampleSH(inputData.normalWS);
-                // half3 reflectVector = reflect(-viewDir, inputData.normalWS);
-                // float3 indirectSpecular = GlossyEnvironmentReflection(
-                //     reflectVector, brdfData.perceptualRoughness, 1.0);
-                // float NoV = saturate(dot(viewDir, inputData.normalWS));
-                // float fresnelTerm = Pow4((1 - NoV));
-                // half3 indirectColor = EnvironmentBRDF(brdfData, indirectDiffuse, indirectSpecular, fresnelTerm);
-                // indirectColor *= surface.occlusion;
-                return float3(0, 0.02, 0.05);
-            }
-
-            half4 frag (v2f i) : SV_Target
-            {
-                half4 albedo = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, i.uv) * _Color;
-                half swizzle = SAMPLE_TEXTURE2D(_SwizzleTex, sampler_SwizzleTex, i.uv).r;
-
-                float3 worldNormal = normalize(i.normalWS);
-                float3 tangent = normalize(i.tangentWS.xyz);
-
+                half swizzle = SAMPLE_TEXTURE2D(_SwizzleTex, sampler_SwizzleTex, input.uv).r;
+                
+                float3 worldNormal = normalize(input.normalWS);
+                float3 tangent = normalize(input.tangentWS.xyz);
+                
                 half unpackSwizzle =  swizzle * 2 - 1;
-                float3 binormal = normalize(cross(worldNormal, tangent)) * i.tangentWS.w + unpackSwizzle * _SwizzleStrength * worldNormal;
-                float3 worldNormalSwizzled = normalize(cross(tangent, binormal));
+                float3 binormal = normalize(cross(worldNormal, tangent)) * input.tangentWS.w + unpackSwizzle * _SwizzleStrength * worldNormal;
+                binormal = normalize(binormal);
 
-                float3 viewDir = normalize(_WorldSpaceCameraPos - i.worldPos);
+                float3 viewDir = normalize(inputData.viewDirectionWS);
                 
                 Light mainLight = GetMainLight();
                 float3 lightDir = normalize(mainLight.direction);
 
-                float3 halfDir = lightDir + viewDir;
+                float3 halfDir = normalize(lightDir + viewDir);
                 float BoH = dot(binormal, halfDir);
-                float sinBH = sqrt(1 - BoH * BoH);
+                float sinBH = saturate(sqrt(1.0 - BoH * BoH));
                 float atten = smoothstep(-1, 0, BoH);
-                float exp = pow(sinBH, _Gloss);
+                
+                float exp = saturate(pow(sinBH, _Gloss));
 
+                float specular =  exp * atten;
+                return specular;
+            }
 
-                float3 diffuse = albedo.rgb * saturate(dot(worldNormal, lightDir)) * mainLight.color;
-                float3 specular =  atten * exp * diffuse;
-                float3 indirect = IndirectLight(i);
-                // return float4(max(0, specular.r) ,max(0, -specular.r), 0, 1);
-                return float4(diffuse + indirect + saturate(specular), 1.0);   
+            half4 frag(Varyings input):SV_Target
+            {                
+                SurfaceData surface = BuildSurfaceData(input.uv);
+                surface.albedo *= _Color.rgb;
+
+                float3 worldNormal = GetWorldNormal(input);
+                InputData inputData = BuildInputData(input, worldNormal);
+                
+                float specular = GetKajiyaSpecular(surface, inputData, input);
+                Light mainLight = GetMainLight(inputData.shadowCoord);
+                surface.specular = specular * mainLight.shadowAttenuation * mainLight.color * surface.albedo;
+                
+
+                float3 finalColor = EvaluateBRDFLighting(surface, inputData) + surface.emission;
+                return float4(finalColor + surface.specular, surface.alpha);
             }
             ENDHLSL
         }
+        UsePass "Universal Render Pipeline/Lit/ShadowCaster"
+        UsePass "Universal Render Pipeline/Lit/DepthOnly"
     }
 }

@@ -43,15 +43,6 @@ Shader "HLSL/Hair"
             TEXTURE2D(_MainTex);
             SAMPLER(sampler_MainTex);
 
-            // TEXTURE2D(_NormalTex);
-            // SAMPLER(sampler_NormalTex);
-
-            // TEXTURE2D(_EmissionTex);
-            // SAMPLER(sampler_EmissionTex);
-
-            // TEXTURE2D(_MSTex);
-            // SAMPLER(sampler_MSTex);
-
             TEXTURE2D(_DecalTex);
             SAMPLER(sampler_DecalTex);
 
