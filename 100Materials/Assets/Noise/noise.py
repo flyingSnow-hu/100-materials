@@ -64,15 +64,16 @@ def perlin_2d(width: int, height: int, scale: float = 8.0, seed: int = 42) -> np
 	return _normalize_to_unit(noise)
 
 
-def generate_noise_texture(width: int = 256, height: int = 256, output: str = "noise_rg.png") -> Path:
+def generate_noise_texture(width: int = 256, height: int = 256, output: str = "noise_rgb.png") -> Path:
 	r = np.random.random((height, width)).astype(np.float32)
 	r = _normalize_to_unit(r)
 	g = perlin_2d(width, height, scale=8.0, seed=42)
-	b = np.zeros((height, width), dtype=np.uint8)
+	b = perlin_2d(width, height, scale=8.0, seed=1337)
 	r_u8 = np.rint(r * 255.0).astype(np.uint8)
 	g_u8 = np.rint(g * 255.0).astype(np.uint8)
+	b_u8 = np.rint(b * 255.0).astype(np.uint8)
 
-	rgb = np.stack([r_u8, g_u8, b], axis=-1)
+	rgb = np.stack([r_u8, g_u8, b_u8], axis=-1)
 	image = Image.fromarray(rgb, mode="RGB")
 
 	base_dir = Path(__file__).resolve().parent
@@ -85,5 +86,5 @@ def generate_noise_texture(width: int = 256, height: int = 256, output: str = "n
 
 
 if __name__ == "__main__":
-	path = generate_noise_texture(256, 256, "noise_rg_256.png")
+	path = generate_noise_texture(256, 256, "noise_rgb_256.png")
 	print(f"Saved: {path}")
