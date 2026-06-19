@@ -43,7 +43,56 @@ Shader "HLSL/Opaque"
             ENDHLSL
         }
         
-        UsePass "Universal Render Pipeline/Lit/ShadowCaster"
+        // UsePass "Universal Render Pipeline/Lit/ShadowCaster"
+        Pass
+        {
+            Name "ShadowCaster"
+            Tags { "LightMode" = "ShadowCaster" }
+
+            ColorMask 0
+            Cull Off
+            ZWrite On
+            ZTest LEqual
+
+            HLSLPROGRAM
+
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/CommonMaterial.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
+
+            #pragma vertex vert
+            #pragma fragment frag
+
+            struct appdata
+            {
+                float4 vertex : POSITION;
+                float4 normal : NORMAL;
+            };
+            struct v2f
+            {
+                float4 vertex : SV_POSITION;
+                // float4 normalWS : NORMAL;
+            };
+
+            v2f vert(appdata v)
+            {
+                v2f o;
+                
+                float3 positionWS = TransformObjectToWorld(v.vertex.xyz);
+                float3 normalWS = TransformObjectToWorldNormal(v.normal.xyz);
+                // o.vertex = TransformWorldToHClip(positionWS);
+                o.vertex = TransformWorldToHClip(ApplyShadowBias(positionWS, normalWS, _MainLightPosition.xyz)); 
+                return o;
+            }
+
+            float4 frag(v2f i) : SV_Target
+            {
+                return 0;
+            }
+
+            ENDHLSL
+        }
+
         UsePass "Universal Render Pipeline/Lit/DepthOnly"
     }
 }
