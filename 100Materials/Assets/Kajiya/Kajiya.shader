@@ -15,6 +15,9 @@ Shader "HLSL/Kajiya"
 
         Pass
         {
+            
+            Tags { "LightMode" = "UniversalForward" }
+
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
