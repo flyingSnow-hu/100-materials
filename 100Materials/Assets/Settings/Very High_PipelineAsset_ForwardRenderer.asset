@@ -122,7 +122,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: ef1f2d01c79bb1b47b80159d805bdc9d, type: 3}
   m_Name: PPShaderFeature
   m_EditorClassIdentifier: 
-  m_Active: 1
+  m_Active: 0
   settings:
     material: {fileID: 2100000, guid: e4f589a0212604a46814de26496e195c, type: 2}
     intensity: 1
