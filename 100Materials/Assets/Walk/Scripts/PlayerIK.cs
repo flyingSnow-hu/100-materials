@@ -52,11 +52,37 @@ namespace Kachujin
         [SerializeField] private Transform rightKneeHint;
 
         // ─────────────────────────────────────────
+        // 脚踝旋转高级参数（Toe朝向 + 左右脚独立偏移）
+        // ─────────────────────────────────────────
+        [Header("Foot Rotation Advanced")]
+        [SerializeField] private bool useToeDirection = true;
+        [SerializeField] private Vector3 leftFootRotationOffsetEuler = Vector3.zero;
+        [SerializeField] private Vector3 rightFootRotationOffsetEuler = Vector3.zero;
+
+        [SerializeField] [Range(0f, 1f)] private float footRotationWeight = 0.5f;
+
+        // 滞回状态：避免 180° 翻转在临界点来回跳
+        private bool leftFootFlipped = false;
+        private bool rightFootFlipped = false;
+
+        // ─────────────────────────────────────────
+        // 骨骼来源：自动检测 或 手动指定
+        // ─────────────────────────────────────────
+        [Header("Bone Assignment")]
+        [SerializeField] private bool autoDetectBones = true;
+        [SerializeField] private Transform leftFootBone;
+        [SerializeField] private Transform rightFootBone;
+        [SerializeField] private Transform leftToeBone;
+        [SerializeField] private Transform rightToeBone;
+
+        // ─────────────────────────────────────────
         // 私有运行时变量
         // ─────────────────────────────────────────
         private Animator animator;
         private Transform leftFootTransform;
         private Transform rightFootTransform;
+        private Transform leftToeTransform;
+        private Transform rightToeTransform;
 
         // 平滑后的 IK 实际权重
         private float currentIKWeight = 0f;
@@ -77,6 +103,8 @@ namespace Kachujin
         private bool rightFootGrounded;
         private Vector3 leftFootHitPoint;
         private Vector3 rightFootHitPoint;
+        private bool leftFootUsedToe;
+        private bool rightFootUsedToe;
         private float nextDebugLogTime;
         private int lastIkFrame = -1;
         private float nextWatchdogLogTime;
@@ -92,12 +120,26 @@ namespace Kachujin
         private void Start()
         {
             // 通过安全包装获取骨骼，避免编辑器初始化时机导致的异常
-            leftFootTransform  = TryGetBoneTransform(animator, HumanBodyBones.LeftFoot);
-            rightFootTransform = TryGetBoneTransform(animator, HumanBodyBones.RightFoot);
+            if (autoDetectBones)
+            {
+                leftFootTransform  = TryGetBoneTransform(animator, HumanBodyBones.LeftFoot);
+                rightFootTransform = TryGetBoneTransform(animator, HumanBodyBones.RightFoot);
+                leftToeTransform   = TryGetBoneTransform(animator, HumanBodyBones.LeftToes);
+                rightToeTransform  = TryGetBoneTransform(animator, HumanBodyBones.RightToes);
+            }
+            else
+            {
+                leftFootTransform  = leftFootBone;
+                rightFootTransform = rightFootBone;
+                leftToeTransform   = leftToeBone;
+                rightToeTransform  = rightToeBone;
+            }
 
-            // 用当前脚部位置初始化平滑目标，防止第一帧出现大幅跳变
+            // 用当前脚部位置/旋转初始化平滑目标，防止第一帧出现大幅跳变
             if (leftFootTransform  != null) leftFootTargetPos  = leftFootTransform.position;
             if (rightFootTransform != null) rightFootTargetPos = rightFootTransform.position;
+            if (leftFootTransform  != null) leftFootTargetRot  = leftFootTransform.rotation;
+            if (rightFootTransform != null) rightFootTargetRot = rightFootTransform.rotation;
         }
 
         private void OnEnable()
@@ -147,11 +189,17 @@ namespace Kachujin
             lastIkFrame = Time.frameCount;
 
             // 某些运行时重载场景下 Start 时机可能早于 Avatar 就绪，IK 阶段再兜底重取一次
-            if (leftFootTransform == null)
-                leftFootTransform = TryGetBoneTransform(animator, HumanBodyBones.LeftFoot);
-            if (rightFootTransform == null)
-                rightFootTransform = TryGetBoneTransform(animator, HumanBodyBones.RightFoot);
-
+            if (autoDetectBones)
+            {
+                if (leftFootTransform == null)
+                    leftFootTransform = TryGetBoneTransform(animator, HumanBodyBones.LeftFoot);
+                if (rightFootTransform == null)
+                    rightFootTransform = TryGetBoneTransform(animator, HumanBodyBones.RightFoot);
+                if (leftToeTransform == null)
+                    leftToeTransform = TryGetBoneTransform(animator, HumanBodyBones.LeftToes);
+                if (rightToeTransform == null)
+                    rightToeTransform = TryGetBoneTransform(animator, HumanBodyBones.RightToes);
+            }
             // Step 6：平滑 IK 权重，使 IK 开启/关闭时有淡入淡出效果
             SmoothIKWeight();
 
@@ -163,12 +211,14 @@ namespace Kachujin
 
             // Step 4：对左右脚分别设置 IK
             leftFootGrounded = SetFootIK(AvatarIKGoal.LeftFoot, leftFootTransform,
+                                         leftToeTransform, leftFootRotationOffsetEuler,
                                          ref leftFootTargetPos, ref leftFootTargetRot,
-                                         out leftFootHitPoint);
+                                         out leftFootHitPoint, out leftFootUsedToe);
 
             rightFootGrounded = SetFootIK(AvatarIKGoal.RightFoot, rightFootTransform,
+                                          rightToeTransform, rightFootRotationOffsetEuler,
                                           ref rightFootTargetPos, ref rightFootTargetRot,
-                                          out rightFootHitPoint);
+                                          out rightFootHitPoint, out rightFootUsedToe);
 
             // Step 8：膝盖方向提示
             SetKneeHint(AvatarIKHint.LeftKnee,  leftKneeHint);
@@ -214,10 +264,15 @@ namespace Kachujin
         // ─────────────────────────────────────────
         private bool SetFootIK(AvatarIKGoal goal,
                                Transform foot,
+                               Transform toe,
+                               Vector3 rotationOffsetEuler,
                                ref Vector3 smoothPos,
                                ref Quaternion smoothRot,
-                               out Vector3 hitPoint)
+                               out Vector3 hitPoint,
+                               out bool usedToeDirection)
         {
+            usedToeDirection = false;
+
             if (foot == null)
             {
                 hitPoint = Vector3.zero;
@@ -231,19 +286,88 @@ namespace Kachujin
             smoothPos = Vector3.Lerp(smoothPos, targetPos,
                                      Time.deltaTime * footMoveSpeed);
 
-            // 根据地面法线计算脚踝旋转：让脚底面与地面贴合
-            Quaternion targetRot = Quaternion.FromToRotation(Vector3.up, groundNormal)
-                                   * foot.rotation;
+            // 根据地面法线 + toe 朝向 + 左右脚偏移计算脚踝旋转
+            bool isFlipped = (goal == AvatarIKGoal.LeftFoot) ? leftFootFlipped : rightFootFlipped;
+            Quaternion targetRot = BuildFootTargetRotation(foot, toe, groundNormal,
+                                                           rotationOffsetEuler,
+                                                           out usedToeDirection,
+                                                           ref isFlipped);
+
+            if (goal == AvatarIKGoal.LeftFoot) leftFootFlipped = isFlipped;
+            else rightFootFlipped = isFlipped;
+            
             smoothRot = Quaternion.Slerp(smoothRot, targetRot,
                                           Time.deltaTime * footMoveSpeed);
 
             // 应用 IK 位置和旋转
             animator.SetIKPositionWeight(goal, currentIKWeight);
             animator.SetIKPosition(goal, smoothPos);
-            animator.SetIKRotationWeight(goal, currentIKWeight);
+            animator.SetIKRotationWeight(goal, currentIKWeight * footRotationWeight);
             animator.SetIKRotation(goal, smoothRot);
 
             return grounded;
+        }
+
+        // ─────────────────────────────────────────
+        // 构建脚部目标旋转：地面法线对齐 + Toe 朝向消歧义 + 左右脚偏移
+        // ─────────────────────────────────────────
+        private Quaternion BuildFootTargetRotation(Transform foot,
+                                                    Transform toe,
+                                                    Vector3 groundNormal,
+                                                    Vector3 rotationOffsetEuler,
+                                                    out bool usedToeDirection,
+                                                    ref bool isFlipped)
+        {
+            usedToeDirection = false;
+
+            // 基础旋转：让脚底贴合地面法线
+            Quaternion baseRot = Quaternion.FromToRotation(Vector3.up, groundNormal)
+                                 * foot.rotation;
+
+            // 用 toe 方向解决 180 度二义性（脚是否反了），不做逐帧精确对齐
+            if (useToeDirection && toe != null)
+            {
+                Vector3 toeForward = toe.forward;
+
+                // 将 toe 前向投影到地面切平面
+                Vector3 projectedToeForward = Vector3.ProjectOnPlane(toeForward, groundNormal);
+
+                if (projectedToeForward.sqrMagnitude > 0.0001f)
+                {
+                    // 用角色自身前向（稳定）代替动画脚前向（振荡），投影到切平面
+                    Vector3 characterForwardOnPlane = Vector3.ProjectOnPlane(transform.forward, groundNormal);
+
+                    if (characterForwardOnPlane.sqrMagnitude > 0.0001f)
+                    {
+                        // 滞回判断：死区 [-0.3, 0.3]，避免 toe 前向振荡导致反复翻转
+                        float dot = Vector3.Dot(characterForwardOnPlane, projectedToeForward);
+                        const float hysteresisThreshold = 0.3f;
+
+                        if (!isFlipped && dot < -hysteresisThreshold)
+                        {
+                            isFlipped = true;
+                        }
+                        else if (isFlipped && dot > hysteresisThreshold)
+                        {
+                            isFlipped = false;
+                        }
+
+                        if (isFlipped)
+                        {
+                            baseRot = Quaternion.AngleAxis(180f, groundNormal) * baseRot;
+                        }
+                        usedToeDirection = true;
+                    }
+                }
+            }
+
+            // 叠加 Inspector 可调的左右脚独立欧拉角偏移
+            if (rotationOffsetEuler != Vector3.zero)
+            {
+                baseRot *= Quaternion.Euler(rotationOffsetEuler);
+            }
+
+            return baseRot;
         }
 
         // ─────────────────────────────────────────
@@ -389,10 +513,12 @@ namespace Kachujin
             nextDebugLogTime = Time.time + Mathf.Max(0.1f, debugLogInterval);
 
             float deltaY = leftFootHitPoint.y - rightFootHitPoint.y;
+            string leftMode  = leftFootUsedToe  ? "toe" : "fallback";
+            string rightMode = rightFootUsedToe ? "toe" : "fallback";
             Debug.Log(
                 $"[PlayerIK] layer={layerIndex} weight={currentIKWeight:F2} " +
-                $"L(hit={leftFootGrounded}, y={leftFootHitPoint.y:F3}) " +
-                $"R(hit={rightFootGrounded}, y={rightFootHitPoint.y:F3}) " +
+                $"L(hit={leftFootGrounded}, y={leftFootHitPoint.y:F3}, rot={leftMode}) " +
+                $"R(hit={rightFootGrounded}, y={rightFootHitPoint.y:F3}, rot={rightMode}) " +
                 $"dY={deltaY:F3} mask={groundLayer.value}",
                 this);
         }
