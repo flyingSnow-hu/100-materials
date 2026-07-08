@@ -27,6 +27,8 @@ Shader "HLSL/Opaque"
             #pragma multi_compile _ _ADDITIONAL_LIGHT_SHADOWS
             #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
+
+            #define _NORMAL_MAP 1
             
             #define BRDF_EXTRA_UNIFORMS
             #include "BRDF.cginc"

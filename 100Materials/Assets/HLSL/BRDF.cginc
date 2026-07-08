@@ -10,8 +10,10 @@
 TEXTURE2D(_MainTex);
 SAMPLER(sampler_MainTex);
 
-TEXTURE2D(_NormalTex);
-SAMPLER(sampler_NormalTex);
+#ifdef _NORMAL_MAP
+    TEXTURE2D(_NormalTex);
+    SAMPLER(sampler_NormalTex);
+#endif
 
 TEXTURE2D(_EmissionTex);
 SAMPLER(sampler_EmissionTex);
@@ -57,20 +59,28 @@ Varyings vert(Attributes input)
 
 float3 GetWorldNormal(Varyings input)
 {
-    float3 worldNormal = input.normalWS;
-    float2 uv = input.uv;
-    float3 normalSample = UnpackNormal(SAMPLE_TEXTURE2D(_NormalTex, sampler_NormalTex, uv));
-    float3 tangent = normalize(input.tangentWS.xyz);
-    float3 bitangent = cross(worldNormal, tangent) * input.tangentWS.w;
-    float3x3 TBN = float3x3(tangent, bitangent, worldNormal);
-    worldNormal = normalize(mul(normalSample.xyz, TBN));
-    return worldNormal;
+    #ifdef _NORMAL_MAP
+        float3 worldNormal = normalize(input.normalWS);
+        float2 uv = input.uv;
+        float3 normalSample = UnpackNormal(SAMPLE_TEXTURE2D(_NormalTex, sampler_NormalTex, uv));
+        float3 tangent = normalize(input.tangentWS.xyz);
+        float3 bitangent = cross(worldNormal, tangent) * input.tangentWS.w;
+        float3x3 TBN = float3x3(tangent, bitangent, worldNormal);
+        worldNormal = normalize(mul(normalSample.xyz, TBN));
+        return worldNormal;
+    #else
+        return input.normalWS;
+    #endif
 }
 
 SurfaceData BuildSurfaceData(float2 uv)
 {
     float4 albedo = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, uv);
+#ifdef _NORMAL_MAP
     float4 normalTS = SAMPLE_TEXTURE2D(_NormalTex, sampler_NormalTex, uv);
+#else
+    float4 normalTS = float4(0, 0, 1, 1);
+#endif
     float4 emission = SAMPLE_TEXTURE2D(_EmissionTex, sampler_EmissionTex, uv);
     float4 MS = SAMPLE_TEXTURE2D(_MSTex, sampler_MSTex, uv);
 
@@ -153,6 +163,51 @@ float3 EvaluateBRDFLighting(SurfaceData surface, InputData inputData)
     {
         Light addLight = GetAdditionalLight(i, inputData.positionWS);
         directColor += LightingPhysicallyBased_(brdfData, addLight,
+            inputData.normalWS, inputData.viewDirectionWS);
+    }
+
+    return directColor + indirectColor;
+}
+
+half3 LightingBlinn(BRDFData brdfData, Light light, half3 normalWS, half3 viewDirectionWS)
+{
+    half3 lightColor = light.color;
+    half3 lightDirectionWS = light.direction;
+    half lightAttenuation = light.distanceAttenuation * light.shadowAttenuation;
+
+    half NdotL = saturate(dot(normalWS, lightDirectionWS));
+
+    half3 brdf = 0;
+    brdf += brdfData.diffuse * NdotL * lightColor * lightAttenuation;
+
+    return brdf;
+}
+
+float3 EvaluateBlinnLighting(SurfaceData surface, InputData inputData)
+{
+    BRDFData brdfData;
+    InitializeBRDFData(surface.albedo, surface.metallic,
+        surface.specular, surface.smoothness, surface.alpha, brdfData);
+
+    float3 indirectDiffuse = SampleSH(inputData.normalWS);
+    half3 reflectVector = reflect(-inputData.viewDirectionWS, inputData.normalWS);
+    float3 indirectSpecular = GlossyEnvironmentReflection(
+        reflectVector, brdfData.perceptualRoughness, 1.0);
+    float NoV = saturate(dot(inputData.viewDirectionWS, inputData.normalWS));
+    float fresnelTerm = Pow4((1 - NoV));
+    half3 indirectColor = EnvironmentBRDF(brdfData, indirectDiffuse, indirectSpecular, fresnelTerm);
+    indirectColor *= surface.occlusion;
+
+    float3 directColor = 0;
+    Light mainLight = GetMainLight(inputData.shadowCoord);
+    directColor += LightingBlinn(brdfData, mainLight,
+        inputData.normalWS, inputData.viewDirectionWS);
+
+    uint lightCount = GetAdditionalLightsCount();
+    for (uint i = 0; i < lightCount; i++)
+    {
+        Light addLight = GetAdditionalLight(i, inputData.positionWS);
+        directColor += LightingBlinn(brdfData, addLight,
             inputData.normalWS, inputData.viewDirectionWS);
     }
 

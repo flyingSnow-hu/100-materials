@@ -28,6 +28,7 @@ Shader "HLSL/Kajiya"
             #pragma multi_compile _ _ADDITIONAL_LIGHT_SHADOWS
             #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
+            // #pragma multi_compile _ _NORMAL_MAP
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
@@ -40,14 +41,15 @@ Shader "HLSL/Kajiya"
                 float4 _Color;\
                 float _Gloss;\
                 float _SwizzleStrength;
+                float4 _SwizzleTex_ST;
 
             #include "Assets/HLSL/BRDF.cginc"
 
-            float GetKajiyaSpecular(SurfaceData surface, InputData inputData, Varyings input)
+            float GetKajiyaSpecular(SurfaceData surface, InputData inputData, Varyings input, out float3 adjustNormal)
             {
                 half3 albedo = surface.albedo;
 
-                half swizzle = SAMPLE_TEXTURE2D(_SwizzleTex, sampler_SwizzleTex, input.uv).r;
+                half swizzle = SAMPLE_TEXTURE2D(_SwizzleTex, sampler_SwizzleTex, input.uv * _SwizzleTex_ST.xy + _SwizzleTex_ST.zw).r;
                 
                 float3 worldNormal = normalize(input.normalWS);
                 float3 tangent = normalize(input.tangentWS.xyz);
@@ -69,6 +71,7 @@ Shader "HLSL/Kajiya"
                 float exp = saturate(pow(sinBH, _Gloss));
 
                 float specular =  exp * atten;
+                adjustNormal = normalize(cross(binormal, tangent));
                 return specular;
             }
 
@@ -76,17 +79,26 @@ Shader "HLSL/Kajiya"
             {                
                 SurfaceData surface = BuildSurfaceData(input.uv);
                 surface.albedo *= _Color.rgb;
+                surface.emission = 0;
+                surface.metallic = 0.04;
+                surface.smoothness = 0;
 
                 float3 worldNormal = GetWorldNormal(input);
                 InputData inputData = BuildInputData(input, worldNormal);
-                
-                float specular = GetKajiyaSpecular(surface, inputData, input);
-                Light mainLight = GetMainLight(inputData.shadowCoord);
-                surface.specular = specular * mainLight.shadowAttenuation * mainLight.color * surface.albedo;
-                
 
-                float3 finalColor = EvaluateBRDFLighting(surface, inputData) + surface.emission;
-                return float4(finalColor + surface.specular, surface.alpha);
+                float3 tangent = normalize(input.tangentWS.xyz);
+                float3 viewDir = normalize(inputData.viewDirectionWS);
+                float3 adjustNormal;
+                
+                float specular = GetKajiyaSpecular(surface, inputData, input, adjustNormal);
+                inputData.normalWS = adjustNormal;
+
+                Light mainLight = GetMainLight(inputData.shadowCoord);
+                specular *= mainLight.shadowAttenuation * mainLight.color * surface.albedo;                
+
+                float3 finalColor = EvaluateBlinnLighting(surface, inputData);
+                // return float4(worldNormal * 0.5 + 0.5, 1);
+                return float4(finalColor + specular, surface.alpha);
             }
             ENDHLSL
         }
