@@ -44,7 +44,8 @@ MonoBehaviour:
   - {fileID: 4938557405070980044}
   - {fileID: 3184927123853766316}
   - {fileID: 6102385797568158550}
-  m_RendererFeatureMap: c0528939aaa0db98cc732158cb478944ac6ecf3c5822332c565b70128d07b054
+  - {fileID: 2387134445047599508}
+  m_RendererFeatureMap: c0528939aaa0db98cc732158cb478944ac6ecf3c5822332c565b70128d07b0549451295421ce2021
   m_UseNativeRenderPass: 0
   postProcessData: {fileID: 11400000, guid: 41439944d30ece34e96484bdb6645b55, type: 2}
   xrSystemData: {fileID: 11400000, guid: 60e1133243b97e347b653163a8c01b64, type: 2}
@@ -93,6 +94,23 @@ MonoBehaviour:
   m_CopyDepthMode: 1
   m_AccurateGbufferNormals: 0
   m_IntermediateTextureMode: 1
+--- !u!114 &2387134445047599508
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 295bc9770467daa40830370a5d234d9b, type: 3}
+  m_Name: MazeRenderFeature
+  m_EditorClassIdentifier: 
+  m_Active: 1
+  settings:
+    mesh: {fileID: -7588155868070637639, guid: 3311a406f6dc8764892adc8008d48a15, type: 3}
+    material: {fileID: 2100000, guid: 609f0a84b7b925c4b8a318d9584400a9, type: 2}
+    scaleFactor: 20
 --- !u!114 &3184927123853766316
 MonoBehaviour:
   m_ObjectHideFlags: 0

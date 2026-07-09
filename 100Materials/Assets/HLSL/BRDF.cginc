@@ -23,6 +23,7 @@ SAMPLER(sampler_MSTex);
 
 CBUFFER_START(UnityPerMaterial)
     float4 _MainTex_ST;
+    float _SmoothScale;
     BRDF_EXTRA_UNIFORMS
 CBUFFER_END
 
@@ -87,7 +88,7 @@ SurfaceData BuildSurfaceData(float2 uv)
     SurfaceData surface;
     surface.albedo = albedo.rgb;
     surface.metallic = MS.g;
-    surface.smoothness = MS.b;
+    surface.smoothness = MS.b * _SmoothScale;
     surface.normalTS = UnpackNormal(normalTS);
     surface.emission = emission.rgb * albedo.rgb;
     surface.occlusion = 1.0;

@@ -7,6 +7,7 @@ Shader "HLSL/Transparent"
         _MSTex ("Metallic", 2D) = "black" {}
         _EmissionTex ("Emission Texture", 2D) = "black" {}
         _AlphaThreshold ("Alpha Threshold", Range(0,1)) = 0.5
+        _SmoothScale ("Smooth Scale", Range(0.0, 10)) = 0.4
     }
 
     SubShader

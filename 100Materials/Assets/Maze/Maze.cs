@@ -7,6 +7,8 @@ using System.Collections.Generic;
 /// </summary>
 public class Maze : MonoBehaviour
 {
+    public static Maze Instance { get; private set; }
+
     [Header("迷宫参数")]
     [Tooltip("3=三角形, 4=正方形, 6=六边形")]
     public int sideCount = 4;
@@ -27,13 +29,23 @@ public class Maze : MonoBehaviour
     public Material wallMaterial;
     public Material floorMaterial;
 
+    [Header("路径绘制")]
+    public Mesh pathMesh;
+    public Material pathMaterial;
+
     [Header("地面")]
     public bool createFloor = true;
 
     private MazeData mazeData;
     private MazeCreator mazeCreator;
     private GameObject mazeContainer;
-    private Vector3 hexWorldOffset; // 六边形坐标偏移，使起点在原位且无负数
+    private Vector3 hexWorldOffset;
+    private Matrix4x4[] pathMatrices;
+
+    void Awake()
+    {
+        Instance = this;
+    }
 
     void Start()
     {
@@ -64,6 +76,8 @@ public class Maze : MonoBehaviour
         {
             BuildFloor();
         }
+
+        // CachePathMatrices();
     }
 
     [ContextMenu("Clear Maze")]
@@ -73,6 +87,7 @@ public class Maze : MonoBehaviour
         {
             DestroyImmediate(mazeContainer);
         }
+        pathMatrices = null;
     }
 
     /// <summary>
@@ -338,7 +353,7 @@ public class Maze : MonoBehaviour
         else if (mazeData.sideCount == 3)
         {
             int N = mazeData.sideLength;
-            float sqrt3 = 1.7320508f;
+            // float sqrt3 = 1.7320508f;
             return N * wallLength + wallLength;
         }
         else
@@ -402,6 +417,23 @@ public class Maze : MonoBehaviour
         return Vector3.zero;
     }
 
+    /// <summary>
+    /// 返回从起点到终点正确路线的世界坐标变换矩阵数组
+    /// </summary>
+    public Matrix4x4[] GetPathPosition()
+    {
+        if (mazeData == null || mazeData.solutionPath == null || mazeData.solutionPath.Count == 0)
+            return new Matrix4x4[0];
+
+        Matrix4x4[] result = new Matrix4x4[mazeData.solutionPath.Count];
+        for (int i = 0; i < mazeData.solutionPath.Count; i++)
+        {
+            Vector3 pos = GetNodeWorldPos(mazeData.solutionPath[i]);
+            result[i] = Matrix4x4.TRS(pos, Quaternion.identity, Vector3.one);
+        }
+        return result;
+    }
+
     private Vector3 GetHexWorldPos(int col, int row)
     {
         float sqrt3 = 1.7320508f;
@@ -412,22 +444,6 @@ public class Maze : MonoBehaviour
         if (col % 2 != 0) z += hh * 0.5f;
         return new Vector3(x, 0, z);
     }
-
-    // private Vector3 GetHexDirWorldOffset(int dq, int dr)
-    // {
-    //     float sqrt3 = 1.7320508f;
-    //     float hw = wallLength * 1.5f;
-    //     float hh = wallLength * sqrt3;
-
-    //     if (dq == 1 && dr == 0) return new Vector3(hw, 0, 0);
-    //     if (dq == 1 && dr == -1) return new Vector3(hw * 0.5f, 0, -hh * 0.5f);
-    //     if (dq == 0 && dr == -1) return new Vector3(-hw * 0.5f, 0, -hh * 0.5f);
-    //     if (dq == -1 && dr == 0) return new Vector3(-hw, 0, 0);
-    //     if (dq == -1 && dr == 1) return new Vector3(-hw * 0.5f, 0, hh * 0.5f);
-    //     if (dq == 0 && dr == 1) return new Vector3(hw * 0.5f, 0, hh * 0.5f);
-
-    //     return Vector3.zero;
-    // }
 
     // ========== 工具方法 ==========
 
@@ -456,6 +472,31 @@ public class Maze : MonoBehaviour
             return (x1, y1, x2, y2);
         else
             return (x2, y2, x1, y1);
+    }
+
+    // void LateUpdate()
+    // {
+    //     if (pathMesh == null || pathMaterial == null || pathMatrices == null || pathMatrices.Length == 0)
+    //         return;
+    //     Debug.Log($"Drawing {pathMatrices.Length} instances of {pathMesh.name}");
+    //     Graphics.DrawMeshInstanced(pathMesh, 0, pathMaterial, pathMatrices);
+    // }
+
+    private void CachePathMatrices()
+    {
+        if (mazeData == null || mazeData.solutionPath == null || mazeData.solutionPath.Count == 0)
+        {
+            pathMatrices = null;
+            return;
+        }
+
+        pathMatrices = new Matrix4x4[mazeData.solutionPath.Count];
+        for (int i = 0; i < mazeData.solutionPath.Count; i++)
+        {
+            Vector3 pos = GetNodeWorldPos(mazeData.solutionPath[i]);
+            pos.y += 0.5f;
+            pathMatrices[i] = Matrix4x4.TRS(pos, Quaternion.identity, Vector3.one * 0.3f);
+        }
     }
 
     void OnDrawGizmosSelected()

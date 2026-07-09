@@ -362,6 +362,9 @@ public class MazeData
     // 总节点个数
     public int totalNodes;
 
+    // 从起点到终点的正确路线
+    public List<MazeNode> solutionPath;
+
     public MazeData(int sideCount = 6, int sideLength = 10)
     {
         if (sideCount != 3 && sideCount != 4 && sideCount != 6)
@@ -441,7 +444,64 @@ public class MazeCreator
             }
         }
 
+        // 用DFS搜索从起点到终点的正确路线
+        maze.solutionPath = FindSolutionPath(maze);
+
         return maze;
+    }
+
+    /// <summary>
+    /// DFS搜索从起点到终点的正确路线
+    /// </summary>
+    private List<MazeNode> FindSolutionPath(MazeData maze)
+    {
+        List<MazeNode> path = new List<MazeNode>();
+        if (maze.startNode == null || maze.endNode == null)
+            return path;
+
+        // 重置所有节点的访问状态
+        foreach (MazeNode node in maze.allNodes)
+        {
+            node.isVisited = false;
+        }
+
+        Stack<MazeNode> stack = new Stack<MazeNode>();
+        stack.Push(maze.startNode);
+        maze.startNode.isVisited = true;
+
+        while (stack.Count > 0)
+        {
+            MazeNode current = stack.Peek();
+
+            if (current == maze.endNode)
+            {
+                // 找到终点，栈中就是路径
+                path.AddRange(stack);
+                path.Reverse();
+                return path;
+            }
+
+            // 找下一个未访问的连通邻居
+            bool found = false;
+            for (int i = 0; i < current.neighbors.Length; i++)
+            {
+                if (current.isConnected[i] && current.neighbors[i] != null
+                    && !current.neighbors[i].isVisited)
+                {
+                    current.neighbors[i].isVisited = true;
+                    stack.Push(current.neighbors[i]);
+                    found = true;
+                    break;
+                }
+            }
+
+            if (!found)
+            {
+                stack.Pop();
+            }
+        }
+
+        return path;
     }
 
     /// <summary>

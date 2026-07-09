@@ -6,6 +6,7 @@ Shader "HLSL/Opaque"
         [NoScaleOffset]_NormalTex ("Normal Texture", 2D) = "bump" {}
         [NoScaleOffset]_MSTex ("Metallic", 2D) = "black" {}
         [NoScaleOffset]_EmissionTex ("Emission Texture", 2D) = "black" {}
+        _SmoothScale ("Smooth Scale", Range(0.0, 10)) = 0.4
     }
 
     SubShader
