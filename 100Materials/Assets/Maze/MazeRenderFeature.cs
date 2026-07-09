@@ -77,10 +77,11 @@ public class MazeRenderPass : ScriptableRenderPass
 
         CommandBuffer cmd = CommandBufferPool.Get(passName);
 
-        for (int i = 0; i < pathMatrices.Length; i++)
-        {
-            cmd.DrawMesh(mesh, pathMatrices[i], material, 0, 0);
-        }
+        // for (int i = 0; i < pathMatrices.Length; i++)
+        // {
+        //     cmd.DrawMesh(mesh, pathMatrices[i], material, 0, 0);
+        // }
+        cmd.DrawMeshInstanced(mesh, 0, material, 0, pathMatrices, pathMatrices.Length);
 
         context.ExecuteCommandBuffer(cmd);
         CommandBufferPool.Release(cmd);
