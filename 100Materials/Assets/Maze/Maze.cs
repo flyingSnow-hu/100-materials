@@ -16,6 +16,9 @@ public class Maze : MonoBehaviour
     public int sideLength = 10;
     [Tooltip("随机种子，0表示随机")]
     public int randomSeed = 0;
+    [Tooltip("分叉度 0~1：0=广度优先(均匀分叉)，1=深度优先(长走廊)")]
+    [Range(0f, 1f)]
+    public float branching = 0.5f;
 
     [Header("墙壁参数")]
     [Tooltip("墙壁长度（米）")]
@@ -65,7 +68,8 @@ public class Maze : MonoBehaviour
         {
             mazeCreator.SetSeed(randomSeed);
         }
-        mazeData = mazeCreator.CreateMaze(sideCount, sideLength);
+        // mazeCreator.SetBranching(branching);
+        mazeData = mazeCreator.CreateMaze(sideCount, sideLength, branching);
 
         ComputeHexWorldOffset();
 

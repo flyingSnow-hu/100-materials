@@ -390,7 +390,7 @@ public class MazeCreator
     /// sideCount = 3三角形, 4正方形, 6六边形
     /// sideLength = 边长，三角形：大三角形边的分点数；正方形：边长；六边形：半径
     /// </summary>
-    public MazeData CreateMaze(int sideCount, int sideLength)
+    public MazeData CreateMaze(int sideCount, int sideLength, float branching)
     {
         MazeData maze = new MazeData(sideCount, sideLength);
 
@@ -404,43 +404,38 @@ public class MazeCreator
         // 设置起点和终点（起点在角落，终点在对面角落）
         SetStartEnd(maze);
 
-        // 选择起始节点为起点
-        MazeNode start = maze.startNode;
-        start.isVisited = true;
-
         // 初始化一个栈（链表），用于存储待处理节点
-        Stack<MazeNode> stack = new Stack<MazeNode>();
-        stack.Push(start);
+        List<MazeNode> frontier = new List<MazeNode>();
+        
+        MazeNode start = maze.allNodes[random.Next(maze.totalNodes)];
+        start.isVisited = true;
+        frontier.Add(start);
 
-        // 随机选择一个节点出栈，标记为已访问，随机加入未访问的邻居节点，并把他们之间标记为已连接
-        // 重复直到链表为空
-        while (stack.Count > 0)
+        while (frontier.Count > 0)
         {
-            MazeNode current = stack.Pop();
+            int idx;
+            float r = (float)random.NextDouble();
+            if (r < branching)
+                idx = frontier.Count - 1;
+            else
+                idx = 0;
 
-            // 获取所有未访问的邻居
+            MazeNode current = frontier[idx];
+            frontier.RemoveAt(idx);
+
             List<int> unvisitedNeighbors = GetUnvisitedNeighborIndices(current);
 
-            if (unvisitedNeighbors.Count > 0)
+            foreach (int neighborIdx in unvisitedNeighbors)
             {
-                // 将当前节点重新压回栈
-                stack.Push(current);
-
-                // 随机选择一个未访问邻居
-                int randomIndex = random.Next(unvisitedNeighbors.Count);
-                int neighborIdx = unvisitedNeighbors[randomIndex];
                 MazeNode neighbor = current.neighbors[neighborIdx];
+                if (neighbor.isVisited) continue;
 
-                // 标记连接关系
                 current.isConnected[neighborIdx] = true;
                 int reverseIdx = GetReverseNeighborIndex(current, neighbor);
                 neighbor.isConnected[reverseIdx] = true;
 
-                // 标记邻居已访问
                 neighbor.isVisited = true;
-
-                // 将邻居压入栈
-                stack.Push(neighbor);
+                frontier.Add(neighbor);
             }
         }
 

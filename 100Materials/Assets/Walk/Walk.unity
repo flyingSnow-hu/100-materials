@@ -479,9 +479,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8b02262719c7dd44592e87b7f69389f7, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  sideCount: 6
-  sideLength: 6
-  randomSeed: 1024
+  sideCount: 4
+  sideLength: 10
+  randomSeed: 0
   wallLength: 2
   wallHeight: 2
   wallThickness: 0.05
@@ -2472,6 +2472,11 @@ PrefabInstance:
         type: 3}
       propertyPath: m_LocalEulerAnglesHint.z
       value: 7.9298115
+      objectReference: {fileID: 0}
+    - target: {fileID: 6244658578757924828, guid: 1d466c42e85da294ab9e80565da3ea8f,
+        type: 3}
+      propertyPath: moveSpeed
+      value: 5
       objectReference: {fileID: 0}
     - target: {fileID: 6293864838522569308, guid: 1d466c42e85da294ab9e80565da3ea8f,
         type: 3}

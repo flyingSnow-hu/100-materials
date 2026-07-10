@@ -106,7 +106,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 295bc9770467daa40830370a5d234d9b, type: 3}
   m_Name: MazeRenderFeature
   m_EditorClassIdentifier: 
-  m_Active: 1
+  m_Active: 0
   settings:
     mesh: {fileID: -7588155868070637639, guid: 3311a406f6dc8764892adc8008d48a15, type: 3}
     material: {fileID: 2100000, guid: 609f0a84b7b925c4b8a318d9584400a9, type: 2}
