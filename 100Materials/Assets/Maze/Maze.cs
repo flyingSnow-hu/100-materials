@@ -1,10 +1,12 @@
 using UnityEngine;
 using System.Collections.Generic;
 
-/// <summary>
-/// 迷宫建造器 - 挂载到场景空物体上，自动生成迷宫并用 Cube 搭建墙壁
-/// 每个墙段长度 1m，高度 2m，厚度 0.05m
-/// </summary>
+public enum MazeAlgorithm
+{
+    PrimLike = 0,
+    Coloring = 1
+}
+
 public class Maze : MonoBehaviour
 {
     public static Maze Instance { get; private set; }
@@ -14,11 +16,24 @@ public class Maze : MonoBehaviour
     public int sideCount = 4;
     [Tooltip("边长：正方形=边长, 三角形=大三角形边分点数, 六边形=半径")]
     public int sideLength = 10;
-    [Tooltip("随机种子，0表示随机")]
-    public int randomSeed = 0;
+
+    [Header("算法选择")]
+    [Tooltip("迷宫生成算法")]
+    public MazeAlgorithm algorithm = MazeAlgorithm.PrimLike;
+
+    [Header("通用算法参数")]
     [Tooltip("分叉度 0~1：0=广度优先(均匀分叉)，1=深度优先(长走廊)")]
     [Range(0f, 1f)]
     public float branching = 0.5f;
+
+    [Header("染色法算法参数")]
+    [Tooltip("颜色数量（区域数量）")]
+    [Range(2, 20)]
+    public int colorCount = 5;
+
+    [Header("随机种子")]
+    [Tooltip("随机种子，0表示随机")]
+    public int randomSeed = 0;
 
     [Header("墙壁参数")]
     [Tooltip("墙壁长度（米）")]
@@ -40,7 +55,6 @@ public class Maze : MonoBehaviour
     public bool createFloor = true;
 
     private MazeData mazeData;
-    private MazeCreator mazeCreator;
     private GameObject mazeContainer;
     private Vector3 hexWorldOffset;
     private Matrix4x4[] pathMatrices;
@@ -63,13 +77,20 @@ public class Maze : MonoBehaviour
         mazeContainer = new GameObject("MazeContainer");
         mazeContainer.transform.SetParent(transform);
 
-        mazeCreator = new MazeCreator();
-        if (randomSeed != 0)
+        if (algorithm == MazeAlgorithm.Coloring)
         {
-            mazeCreator.SetSeed(randomSeed);
+            MazeCreatorColoring creator = new MazeCreatorColoring();
+            if (randomSeed != 0)
+                creator.SetSeed(randomSeed);
+            mazeData = creator.CreateMaze(sideCount, sideLength, colorCount, branching);
         }
-        // mazeCreator.SetBranching(branching);
-        mazeData = mazeCreator.CreateMaze(sideCount, sideLength, branching);
+        else
+        {
+            MazeCreator creator = new MazeCreator();
+            if (randomSeed != 0)
+                creator.SetSeed(randomSeed);
+            mazeData = creator.CreateMaze(sideCount, sideLength, branching);
+        }
 
         ComputeHexWorldOffset();
 
@@ -80,8 +101,6 @@ public class Maze : MonoBehaviour
         {
             BuildFloor();
         }
-
-        // CachePathMatrices();
     }
 
     [ContextMenu("Clear Maze")]
@@ -94,9 +113,6 @@ public class Maze : MonoBehaviour
         pathMatrices = null;
     }
 
-    /// <summary>
-    /// 遍历所有节点，在未连通邻居之间建墙
-    /// </summary>
     private void BuildWalls()
     {
         if (mazeData == null || mazeData.allNodes == null) return;
@@ -110,7 +126,7 @@ public class Maze : MonoBehaviour
             {
                 MazeNode neighbor = node.neighbors[i];
                 if (neighbor == null) continue;
-                if (node.isConnected[i]) continue; // 已连通，不建墙
+                if (node.isConnected[i]) continue;
 
                 var key = MakeWallKey(node.x, node.y, neighbor.x, neighbor.y);
                 if (builtWalls.Contains(key)) continue;
@@ -127,9 +143,6 @@ public class Maze : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// 根据网格类型搭建外部边界墙
-    /// </summary>
     private void BuildOuterWalls()
     {
         if (mazeData == null || mazeData.nodes == null) return;
@@ -149,7 +162,6 @@ public class Maze : MonoBehaviour
         MazeNode start = mazeData.startNode;
         MazeNode end = mazeData.endNode;
 
-        // 底边和顶边
         for (int x = 0; x < N; x++)
         {
             MazeNode node = mazeData.nodes[x, 0];
@@ -167,7 +179,6 @@ public class Maze : MonoBehaviour
             }
         }
 
-        // 左边和右边
         for (int y = 0; y < N; y++)
         {
             MazeNode node = mazeData.nodes[0, y];
@@ -193,15 +204,13 @@ public class Maze : MonoBehaviour
         MazeNode start = mazeData.startNode;
         MazeNode end = mazeData.endNode;
         float sqrt3 = 1.7320508f;
-        float h = wallLength * sqrt3 * 0.5f; // 行高
+        float h = wallLength * sqrt3 * 0.5f;
 
-        // 底边 (y=0, 水平方向)
         for (int x = 0; x < N; x++)
         {
             MazeNode node = mazeData.nodes[x, 0];
             if (node != null && node != start && node != end)
             {
-                // 边中点: (x*L + L/2, 0, 0)
                 Vector3 edgeMid = new Vector3((x + 0.5f) * wallLength, 0, 0);
                 Vector3 edgeDir = new Vector3(1, 0, 0);
                 Quaternion rot = Quaternion.LookRotation(edgeDir, Vector3.up);
@@ -209,14 +218,12 @@ public class Maze : MonoBehaviour
             }
         }
 
-        // 左边 (x=0, 60°方向)
         Vector3 leftEdgeDir = new Vector3(0.5f, 0, sqrt3 * 0.5f);
         for (int y = 0; y < N; y++)
         {
             MazeNode node = mazeData.nodes[0, y];
             if (node != null && node != start && node != end)
             {
-                // 边中点: (y*L/2 + L/4, 0, y*h + h/2)
                 float wx = (y * 0.5f + 0.25f) * wallLength;
                 float wz = y * h + h * 0.5f;
                 Vector3 edgeMid = new Vector3(wx, 0, wz);
@@ -225,7 +232,6 @@ public class Maze : MonoBehaviour
             }
         }
 
-        // 斜边 (x+y=N-1, 120°方向)
         Vector3 diagEdgeDir = new Vector3(-0.5f, 0, sqrt3 * 0.5f);
         for (int x = 0; x < N; x++)
         {
@@ -239,7 +245,6 @@ public class Maze : MonoBehaviour
                 {
                     if (node == start || node == end) continue;
 
-                    // 边中点: (x*L + y*L/2 + 0.75*L, 0, y*h + h/2)
                     float wx = (tc.x + tc.y * 0.5f + 0.75f) * wallLength;
                     float wz = tc.y * h + h * 0.5f;
                     Vector3 edgeMid = new Vector3(wx, 0, wz);
@@ -249,6 +254,7 @@ public class Maze : MonoBehaviour
             }
         }
     }
+
     private void BuildHexOuterWalls()
     {
         int R = mazeData.sideLength;
@@ -276,7 +282,6 @@ public class Maze : MonoBehaviour
                         if (node == start || node == end) continue;
 
                         (int dq, int dr) = HexCoord.Directions[i];
-                        // 用邻居的真实六边形坐标反算世界位置
                         HexCoord neighborCoord = new HexCoord(q + dq, r + dr);
                         (int nCol, int nRow) = neighborCoord.ToOffset();
                         Vector3 from = GetNodeWorldPos(node);
@@ -293,6 +298,7 @@ public class Maze : MonoBehaviour
             }
         }
     }
+
     private void ComputeHexWorldOffset()
     {
         if (mazeData.sideCount != 6) return;
@@ -302,7 +308,6 @@ public class Maze : MonoBehaviour
         float hw = wallLength * 1.5f;
         float hh = wallLength * sqrt3;
 
-        // 起点 HexCoord(-N, 0) 的偏移坐标
         HexCoord startCoord = new HexCoord(-N, 0);
         (int sc, int sr) = startCoord.ToOffset();
 
@@ -345,7 +350,6 @@ public class Maze : MonoBehaviour
         }
         else
         {
-            // 六边形几何中心在偏移后的坐标
             return new Vector3(mazeData.sideLength * 1.5f * wallLength, 0, hexWorldOffset.z);
         }
     }
@@ -357,12 +361,10 @@ public class Maze : MonoBehaviour
         else if (mazeData.sideCount == 3)
         {
             int N = mazeData.sideLength;
-            // float sqrt3 = 1.7320508f;
             return N * wallLength + wallLength;
         }
         else
         {
-            // 地板大小 = 2 * 中心到最远点的距离 + 余量
             int N = mazeData.sideLength;
             float sqrt3 = 1.7320508f;
             float hw = wallLength * 1.5f;
@@ -371,8 +373,6 @@ public class Maze : MonoBehaviour
             return 2f * maxDist + wallLength * 2f;
         }
     }
-
-    // ========== 坐标转世界坐标 ==========
 
     private Vector3 GetNodeWorldPos(MazeNode node)
     {
@@ -388,18 +388,16 @@ public class Maze : MonoBehaviour
         {
             TriangleCoord tc = node.triangleCoord.Value;
             float sqrt3 = 1.7320508f;
-            float h = wallLength * sqrt3 * 0.5f; // 每行高度 = L * √3/2
+            float h = wallLength * sqrt3 * 0.5f;
 
             if (tc.orientation == TriangleOrientation.Up)
             {
-                // 重心在斜坐标 (x+1/3, y+1/3)，世界坐标: sx*L + sy*L/2
                 float wx = (tc.x + tc.y * 0.5f + 0.5f) * wallLength;
                 float wz = (tc.y + 1f / 3f) * h;
                 return new Vector3(wx, 0, wz);
             }
             else
             {
-                // 重心在斜坐标 (x+2/3, y+2/3)
                 float wx = (tc.x + tc.y * 0.5f + 1f) * wallLength;
                 float wz = (tc.y + 2f / 3f) * h;
                 return new Vector3(wx, 0, wz);
@@ -421,9 +419,6 @@ public class Maze : MonoBehaviour
         return Vector3.zero;
     }
 
-    /// <summary>
-    /// 返回从起点到终点正确路线的世界坐标变换矩阵数组
-    /// </summary>
     public Matrix4x4[] GetPathPosition()
     {
         if (mazeData == null || mazeData.solutionPath == null || mazeData.solutionPath.Count == 0)
@@ -449,8 +444,6 @@ public class Maze : MonoBehaviour
         return new Vector3(x, 0, z);
     }
 
-    // ========== 工具方法 ==========
-
     private void CreateWall(Vector3 position, Quaternion rotation, float length)
     {
         GameObject wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -458,7 +451,6 @@ public class Maze : MonoBehaviour
         wall.transform.SetParent(mazeContainer.transform);
         wall.transform.position = position;
         wall.transform.rotation = rotation;
-        // Cube默认1x1x1，缩放得到：厚度0.05m × 高度2m × 长度1m
         wall.transform.localScale = new Vector3(wallThickness, wallHeight, length);
 
         if (wallMaterial != null)
@@ -467,9 +459,6 @@ public class Maze : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// 生成排序后的键，避免 (A,B) 和 (B,A) 重复建墙
-    /// </summary>
     private (int, int, int, int) MakeWallKey(int x1, int y1, int x2, int y2)
     {
         if (x1 < x2 || (x1 == x2 && y1 < y2))
@@ -477,14 +466,6 @@ public class Maze : MonoBehaviour
         else
             return (x2, y2, x1, y1);
     }
-
-    // void LateUpdate()
-    // {
-    //     if (pathMesh == null || pathMaterial == null || pathMatrices == null || pathMatrices.Length == 0)
-    //         return;
-    //     Debug.Log($"Drawing {pathMatrices.Length} instances of {pathMesh.name}");
-    //     Graphics.DrawMeshInstanced(pathMesh, 0, pathMaterial, pathMatrices);
-    // }
 
     private void CachePathMatrices()
     {
@@ -503,16 +484,58 @@ public class Maze : MonoBehaviour
         }
     }
 
+    static readonly Color[] regionColors = new Color[]
+    {
+        Color.red,
+        Color.blue,
+        Color.green,
+        Color.yellow,
+        Color.cyan,
+        Color.magenta,
+        new Color(1f, 0.5f, 0f),
+        new Color(0.5f, 0f, 1f),
+        new Color(0f, 1f, 0.5f),
+        new Color(1f, 0f, 0.5f),
+        new Color(0.5f, 1f, 0f),
+        new Color(0f, 0.5f, 1f),
+        new Color(1f, 1f, 0.5f),
+        new Color(0.5f, 1f, 1f),
+        new Color(1f, 0.5f, 1f),
+        new Color(0.8f, 0.4f, 0.2f),
+        new Color(0.2f, 0.8f, 0.4f),
+        new Color(0.4f, 0.2f, 0.8f),
+        new Color(0.8f, 0.8f, 0.2f),
+        new Color(0.2f, 0.8f, 0.8f),
+    };
+
     void OnDrawGizmosSelected()
     {
         if (mazeData == null || mazeData.allNodes == null) return;
 
-        Gizmos.color = Color.green;
+        bool hasColor = false;
+        foreach (MazeNode node in mazeData.allNodes)
+        {
+            if (node.color >= 0) { hasColor = true; break; }
+        }
 
         foreach (MazeNode node in mazeData.allNodes)
         {
             Vector3 pos = GetNodeWorldPos(node);
-            Gizmos.DrawWireSphere(pos, 0.1f);
+
+            if (hasColor && node.color >= 0)
+            {
+                Gizmos.color = regionColors[node.color % regionColors.Length];
+                Gizmos.DrawCube(pos + Vector3.up * 0.3f, Vector3.one * 0.4f);
+            }
+            else
+            {
+                Gizmos.color = Color.green;
+                Gizmos.DrawWireSphere(pos, 0.1f);
+            }
+
+            Gizmos.color = hasColor && node.color >= 0
+                ? regionColors[node.color % regionColors.Length]
+                : Color.green;
 
             for (int i = 0; i < node.neighbors.Length; i++)
             {

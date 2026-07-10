@@ -479,8 +479,11 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8b02262719c7dd44592e87b7f69389f7, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  sideCount: 4
-  sideLength: 10
+  sideCount: 3
+  sideLength: 30
+  algorithm: 1
+  branching: 0.5
+  colorCount: 4
   randomSeed: 0
   wallLength: 2
   wallHeight: 2
